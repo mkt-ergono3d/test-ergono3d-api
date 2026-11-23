@@ -50,7 +50,7 @@ function Build-Release([string]$Type, [string]$Source, [string]$Destination, [st
     try {
         switch ($Type) {
             api {
-                Invoke-Checked $sdk @('publish', 'InsoleApi.csproj', '--configuration', 'Release', '--runtime', 'win-x64', '--self-contained', 'true', '--configfile', (Join-Path $private 'NuGet.Config'), '--output', $Destination)
+                Invoke-Checked $sdk @('publish', 'InsoleApi.csproj', '--configuration', 'Release', '--runtime', 'win-x64', '--self-contained', 'true', '--disable-build-servers', '--configfile', (Join-Path $private 'NuGet.Config'), '--output', $Destination)
                 & (Join-Path $Source 'deploy\Test-WindowsPublish.ps1') -PublishDirectory $Destination -ScratchDirectory (Join-Path $Scratch 'smoke')
                 if (Test-Path -LiteralPath (Join-Path $Source 'deploy\windows-test\Launch-TestRhino.cmd')) {
                     [IO.File]::WriteAllText((Join-Path $Destination 'isolated-rhino.enabled'), '1')
