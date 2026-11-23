@@ -114,7 +114,8 @@ namespace InsoleApi
             if (initializeTestDatabase)
             {
                 var database = new Npgsql.NpgsqlConnectionStringBuilder(PrimaryDbContext.NPGSQL_URL);
-                if (!isIsolatedTest || database.Host != "127.0.0.1" || database.Port != 55432 || database.Database != "ergono_test")
+                var isAllowedDatabase = (database.Port, database.Database) is (55432, "ergono_test") or (55433, "ergono_stage");
+                if (!isIsolatedTest || database.Host != "127.0.0.1" || !isAllowedDatabase)
                 {
                     throw new InvalidOperationException("Schema initialization requires the local isolated test database.");
                 }

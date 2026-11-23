@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ExpectedInstanceId,
-    [Parameter(Mandatory)][string]$PortableDotnet
+    [Parameter(Mandatory)][string]$PortableDotnet,
+    [ValidateSet('Test','Stage')][string]$Profile = 'Test'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,10 +11,19 @@ $token = Invoke-RestMethod -Uri "$identity/api/token" -Method Put -NoProxy -Time
 $actual = Invoke-RestMethod -Uri "$identity/meta-data/instance-id" -NoProxy -TimeoutSec 4 -Headers @{'X-aws-ec2-metadata-token'=$token}
 if ($actual -cne $ExpectedInstanceId) { throw 'This is a different EC2 instance.' }
 
-$root = 'C:\ProgramData\Ergono3D\DeploymentTest'
-$userName = 'ergono3d-test'
-$siteTask = 'Ergono3D Deployment Test - Host'
-$syncTask = 'Ergono3D Deployment Test - Sync'
+$root = "C:\ProgramData\Ergono3D\Deployment$Profile"
+$userName = "ergono3d-$($Profile.ToLowerInvariant())"
+$siteTask = "Ergono3D Deployment $Profile - Host"
+$syncTask = "Ergono3D Deployment $Profile - Sync"
+$isStage = $Profile -eq 'Stage'
+$webPort = if ($isStage) { 18084 } else { 18080 }
+$postgresPort = if ($isStage) { 55433 } else { 55432 }
+$databaseName = if ($isStage) { 'ergono_stage' } else { 'ergono_test' }
+$publicOrigin = "http://127.0.0.1:$webPort"
+if ($isStage) {
+    $publicIp = Invoke-RestMethod -Uri "$identity/meta-data/public-ipv4" -NoProxy -TimeoutSec 4 -Headers @{'X-aws-ec2-metadata-token'=$token}
+    $publicOrigin = "http://${publicIp}:18082"
+}
 if ((Test-Path -LiteralPath $root) -or (Get-LocalUser -Name $userName -ErrorAction SilentlyContinue) -or
     (Get-ScheduledTask -TaskName $siteTask,$syncTask -ErrorAction SilentlyContinue)) {
     throw 'One of the dedicated test resources already exists.'
@@ -28,7 +38,7 @@ foreach ($tool in 'node.exe','npm.cmd','git.exe','ssh.exe','ssh-keygen.exe','tar
 }
 
 $accountPassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N') + '!aA7'
-$local = New-LocalUser -Name $userName -Description 'Isolated Ergono3D deployment test' `
+$local = New-LocalUser -Name $userName -Description "Isolated Ergono3D deployment $Profile" `
     -Password (ConvertTo-SecureString $accountPassword -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword
 Add-LocalGroupMember -SID ([System.Security.Principal.SecurityIdentifier]'S-1-5-32-545') -Member $local
 & (Join-Path $PSScriptRoot 'Grant-TestBatchLogon.ps1') -Sid $local.SID
@@ -58,22 +68,28 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'site.mjs'), (Join-Path $PSScrip
 $databasePassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 $jwtKey = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 $runtime = @{
-    webPort = 18080
+    webPort = $webPort
     postgresBin = $postgres
+    postgresPort = $postgresPort
+    postgresUser = $databaseName
     api = @{
-        ConnectionStrings__Primary = "Host=127.0.0.1;Port=55432;Database=ergono_test;Username=ergono_test;Password=$databasePassword;Timeout=3"
+        ConnectionStrings__Primary = "Host=127.0.0.1;Port=$postgresPort;Database=$databaseName;Username=$databaseName;Password=$databasePassword;Timeout=3"
         Jwt__Key = $jwtKey
-        Jwt__Issuer = 'Ergono3D.DeploymentTest'
-        Jwt__Audience = 'Ergono3D.DeploymentTest'
+        Jwt__Issuer = "Ergono3D.Deployment$Profile"
+        Jwt__Audience = "Ergono3D.Deployment$Profile"
         INSOLE_SMTP_PASSWORD = ''
         INSOLE_AI_API_KEY = ''
         'Stripe-api-key' = ''
         'Stripe-webhook-key' = ''
         'GoogleLogin-ClientId' = ''
         RhinoCompute__LauncherPath = ''
-        ApplicationUrl = 'http://127.0.0.1:18080'
-        'Web-UI Application URL' = 'http://127.0.0.1:18080/app/'
+        ApplicationUrl = $publicOrigin
+        'Web-UI Application URL' = $publicOrigin
     }
+}
+if ($isStage) {
+    $runtime.releasePorts = @{ api = @(15035,15036); landing = @(15178,15179) }
+    $runtime.api.RhinoCompute__BaseUrl = 'http://127.0.0.1:16502'
 }
 [IO.File]::WriteAllText((Join-Path $private 'runtime.json'), ($runtime | ConvertTo-Json -Depth 4))
 [IO.File]::WriteAllText((Join-Path $private 'database-bootstrap'), "$databasePassword`n")
@@ -86,7 +102,7 @@ $registerKeys = @'
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const [privateDir, machine] = process.argv.slice(2);
+const [privateDir, machine, profile] = process.argv.slice(2);
 const userAgent = 'Ergono3D-Windows-deployment-test';
 (async () => {
   const meta = await fetch('https://api.github.com/meta', { headers: { 'User-Agent': userAgent } });
@@ -97,7 +113,7 @@ const userAgent = 'Ergono3D-Windows-deployment-test';
     const repo = 'mkt-ergono3d/test-ergono3d-' + type;
     const file = path.join(privateDir, type + '.deploy');
     const sshKeygen = path.join(process.env.SystemRoot, 'System32', 'OpenSSH', 'ssh-keygen.exe');
-    const key = spawnSync(sshKeygen, ['-q', '-t', 'ed25519', '-N', '', '-C', machine + '-' + type, '-f', file], { windowsHide: true });
+    const key = spawnSync(sshKeygen, ['-q', '-t', 'ed25519', '-N', '', '-C', machine + '-' + profile + '-' + type, '-f', file], { windowsHide: true });
     if (key.status !== 0) throw new Error('SSH deploy key generation failed for ' + type);
     const credential = spawnSync('git.exe', ['-c', 'http.sslBackend=openssl', '-c', 'credential.interactive=never', 'credential', 'fill'], {
       input: `protocol=https\nhost=github.com\npath=${repo}.git\n\n`, encoding: 'utf8', windowsHide: true
@@ -107,14 +123,14 @@ const userAgent = 'Ergono3D-Windows-deployment-test';
     const response = await fetch('https://api.github.com/repos/' + repo + '/keys', {
       method: 'POST',
       headers: { 'User-Agent': userAgent, Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + authorization, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Ergono3D test ' + machine, key: fs.readFileSync(file + '.pub', 'utf8').trim(), read_only: true })
+      body: JSON.stringify({ title: 'Ergono3D ' + profile + ' ' + machine, key: fs.readFileSync(file + '.pub', 'utf8').trim(), read_only: true })
     });
     if (response.status !== 201) throw new Error('GitHub declined the read-only ' + type + ' deploy key: HTTP ' + response.status);
     console.log(type + ' read-only deploy key registered');
   }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
 '@
-$registerKeys | & node.exe - $private $ExpectedInstanceId
+$registerKeys | & node.exe - $private $ExpectedInstanceId $Profile
 if ($LASTEXITCODE -ne 0) { throw 'GitHub deploy key setup failed.' }
 foreach ($type in 'app','landing') {
     $key = Join-Path $private "$type.deploy"
@@ -142,4 +158,4 @@ $null = Register-ScheduledTask -TaskName $syncTask -Action (Get-Action 'Start-Te
     -Settings $syncSettings -User $account -Password $accountPassword -RunLevel Limited
 Start-ScheduledTask -TaskName $siteTask
 Start-ScheduledTask -TaskName $syncTask
-Write-Output 'Installed isolated test tasks and a loopback-only test gateway.'
+Write-Output "Installed isolated $Profile tasks and a loopback-only gateway."

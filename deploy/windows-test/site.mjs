@@ -13,7 +13,9 @@ const apiStlBackupDirectory = path.join(root, 'data', 'stl-backup')
 const stateFile = path.join(root, 'state', 'active.json')
 const inbox = path.join(root, 'pending')
 const types = ['api', 'landing', 'app']
-const ports = { api: [15033, 15034], landing: [15176, 15177] }
+const ports = settings.releasePorts ?? { api: [15033, 15034], landing: [15176, 15177] }
+const postgresPort = String(settings.postgresPort ?? 55432)
+const postgresUser = settings.postgresUser ?? 'ergono_test'
 const host = '127.0.0.1'
 const state = await readJson(stateFile) ?? {}
 const children = new Map()
@@ -64,12 +66,12 @@ async function ensurePostgres() {
   if (!(await stat(path.join(data, 'PG_VERSION')).catch(() => null))) {
     const passwordFile = path.join(root, 'private', 'database-bootstrap')
     const initialized = await run(path.join(bin, 'initdb.exe'), [
-      '-D', data, '--username=ergono_test', '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C', `--pwfile=${passwordFile}`
+      '-D', data, `--username=${postgresUser}`, '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C', `--pwfile=${passwordFile}`
     ], root)
     if (!initialized) throw new Error('Test PostgreSQL initialization failed')
   }
   postgres = start(path.join(bin, 'postgres.exe'), [
-    '-D', data, '-h', host, '-p', '55432', '-c', 'logging_collector=on', '-c', 'log_rotation_size=10240',
+    '-D', data, '-h', host, '-p', postgresPort, '-c', 'logging_collector=on', '-c', 'log_rotation_size=10240',
     '-c', 'log_filename=postgresql-%a.log', '-c', 'log_truncate_on_rotation=on'
   ], root)
 }
@@ -80,7 +82,7 @@ async function ensureSchema(dir, environment) {
   const pgIsReady = path.join(settings.postgresBin, 'pg_isready.exe')
   for (let attempt = 0; attempt < 30; attempt += 1) {
     if (!alive(postgres)) break
-    if (await run(pgIsReady, ['-h', host, '-p', '55432', '-q'], root)) {
+    if (await run(pgIsReady, ['-h', host, '-p', postgresPort, '-q'], root)) {
       const created = await run(path.join(dir, 'InsoleApi.exe'), ['--initialize-test-database'], dir, environment)
       if (!created) break
       await writeFile(marker, '1', 'utf8')
