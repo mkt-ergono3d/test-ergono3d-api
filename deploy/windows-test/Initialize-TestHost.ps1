@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$ExpectedInstanceId,
     [Parameter(Mandatory)][string]$PortableDotnet,
-    [ValidateSet('Test','Stage')][string]$Profile = 'Test'
+    [Alias('Profile')][ValidateSet('Test','Stage')][string]$DeploymentProfile = 'Test'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,11 +11,11 @@ $token = Invoke-RestMethod -Uri "$identity/api/token" -Method Put -NoProxy -Time
 $actual = Invoke-RestMethod -Uri "$identity/meta-data/instance-id" -NoProxy -TimeoutSec 4 -Headers @{'X-aws-ec2-metadata-token'=$token}
 if ($actual -cne $ExpectedInstanceId) { throw 'This is a different EC2 instance.' }
 
-$root = "C:\ProgramData\Ergono3D\Deployment$Profile"
-$userName = "ergono3d-$($Profile.ToLowerInvariant())"
-$siteTask = "Ergono3D Deployment $Profile - Host"
-$syncTask = "Ergono3D Deployment $Profile - Sync"
-$isStage = $Profile -eq 'Stage'
+$root = "C:\ProgramData\Ergono3D\Deployment$DeploymentProfile"
+$userName = "ergono3d-$($DeploymentProfile.ToLowerInvariant())"
+$siteTask = "Ergono3D Deployment $DeploymentProfile - Host"
+$syncTask = "Ergono3D Deployment $DeploymentProfile - Sync"
+$isStage = $DeploymentProfile -eq 'Stage'
 $webPort = if ($isStage) { 18084 } else { 18080 }
 $postgresPort = if ($isStage) { 55433 } else { 55432 }
 $databaseName = if ($isStage) { 'ergono_stage' } else { 'ergono_test' }
@@ -38,7 +38,7 @@ foreach ($tool in 'node.exe','npm.cmd','git.exe','ssh.exe','ssh-keygen.exe','tar
 }
 
 $accountPassword = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N') + '!aA7'
-$local = New-LocalUser -Name $userName -Description "Isolated Ergono3D deployment $Profile" `
+$local = New-LocalUser -Name $userName -Description "Isolated Ergono3D deployment $DeploymentProfile" `
     -Password (ConvertTo-SecureString $accountPassword -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword
 Add-LocalGroupMember -SID ([System.Security.Principal.SecurityIdentifier]'S-1-5-32-545') -Member $local
 & (Join-Path $PSScriptRoot 'Grant-TestBatchLogon.ps1') -Sid $local.SID
@@ -75,8 +75,8 @@ $runtime = @{
     api = @{
         ConnectionStrings__Primary = "Host=127.0.0.1;Port=$postgresPort;Database=$databaseName;Username=$databaseName;Password=$databasePassword;Timeout=3"
         Jwt__Key = $jwtKey
-        Jwt__Issuer = "Ergono3D.Deployment$Profile"
-        Jwt__Audience = "Ergono3D.Deployment$Profile"
+        Jwt__Issuer = "Ergono3D.Deployment$DeploymentProfile"
+        Jwt__Audience = "Ergono3D.Deployment$DeploymentProfile"
         INSOLE_SMTP_PASSWORD = ''
         INSOLE_AI_API_KEY = ''
         'Stripe-api-key' = ''
@@ -130,7 +130,7 @@ const userAgent = 'Ergono3D-Windows-deployment-test';
   }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
 '@
-$registerKeys | & node.exe - $private $ExpectedInstanceId $Profile
+$registerKeys | & node.exe - $private $ExpectedInstanceId $DeploymentProfile
 if ($LASTEXITCODE -ne 0) { throw 'GitHub deploy key setup failed.' }
 foreach ($type in 'app','landing') {
     $key = Join-Path $private "$type.deploy"
@@ -158,4 +158,4 @@ $null = Register-ScheduledTask -TaskName $syncTask -Action (Get-Action 'Start-Te
     -Settings $syncSettings -User $account -Password $accountPassword -RunLevel Limited
 Start-ScheduledTask -TaskName $siteTask
 Start-ScheduledTask -TaskName $syncTask
-Write-Output "Installed isolated $Profile tasks and a loopback-only gateway."
+Write-Output "Installed isolated $DeploymentProfile tasks and a loopback-only gateway."
