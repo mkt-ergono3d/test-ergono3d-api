@@ -74,6 +74,7 @@ namespace InsoleApi
             builder.Services.AddSingleton<StlGenerationHealthCheckStatus>();
             builder.Services.AddSingleton<OrderedGenerationGate>();
             builder.Services.AddSingleton<RhinoComputeLifetime>();
+            builder.Services.AddSingleton<STLManager>();
             var isIsolatedTest = builder.Environment.IsEnvironment("Test");
             var isTestEnv = isIsolatedTest || builder.Configuration["urls"] == "http://localhost:5033";
             var shouldRunStlGenerationHealthCheck = !isTestEnv &&

@@ -56,8 +56,9 @@ namespace InsoleApi.Controllers
 
         private readonly GenerationUsageStatisticsService _generationUsageStatisticsService;
         private readonly RhinoComputeLifetime _rhinoCompute;
+        private readonly STLManager _stlManager;
 
-        public ToolController(IHttpContextAccessor httpContextAccessor, PrimaryDbContext primaryDbContext, EmailHelper emailHelper, JwtHelper jwtHelper, ILogger<ToolController> logger, IConfiguration configuration, IWebHostEnvironment webHostEnvironment, OrderedGenerationGate orderedGenerationGate, StlGenerationHealthCheckStatus stlGenerationHealthCheckStatus, GenerationUsageStatisticsService generationUsageStatisticsService, RhinoComputeLifetime rhinoCompute)
+        public ToolController(IHttpContextAccessor httpContextAccessor, PrimaryDbContext primaryDbContext, EmailHelper emailHelper, JwtHelper jwtHelper, ILogger<ToolController> logger, IConfiguration configuration, IWebHostEnvironment webHostEnvironment, OrderedGenerationGate orderedGenerationGate, StlGenerationHealthCheckStatus stlGenerationHealthCheckStatus, GenerationUsageStatisticsService generationUsageStatisticsService, RhinoComputeLifetime rhinoCompute, STLManager stlManager)
         {
             _httpContextAccessor = httpContextAccessor;
             _primaryDbContext = primaryDbContext;
@@ -70,6 +71,7 @@ namespace InsoleApi.Controllers
             _stlGenerationHealthCheckStatus = stlGenerationHealthCheckStatus;
             _generationUsageStatisticsService = generationUsageStatisticsService;
             _rhinoCompute = rhinoCompute;
+            _stlManager = stlManager;
         }
 
 
@@ -376,7 +378,7 @@ namespace InsoleApi.Controllers
                         stl.CreateTime = DateTime.UtcNow;
                         stl.Name = doc.RootElement.GetProperty("Name_").GetString()!;
                     }
-                    await STLManager.SaveAsync(stlBs64, body.Uuid.ToString());
+                    await _stlManager.SaveAsync(stlBs64, body.Uuid.ToString());
                 }
                 await _primaryDbContext.SaveChangesAsync();
                 return Result.Success(stlBs64);
@@ -472,7 +474,7 @@ namespace InsoleApi.Controllers
                         stl.CreateTime = DateTime.UtcNow;
                         stl.Name = doc.RootElement.GetProperty("Name_").GetString()!;
                     }
-                    await STLManager.SaveAsync(stlBs64, body.Uuid.ToString());
+                    await _stlManager.SaveAsync(stlBs64, body.Uuid.ToString());
                 }
                 await _primaryDbContext.SaveChangesAsync();
                 return Result.Success(stlBs64);
@@ -563,7 +565,7 @@ namespace InsoleApi.Controllers
                     stl.CreateTime = DateTime.UtcNow;
                     stl.Name = doc.RootElement.GetProperty("Name_").GetString()!;
                 }
-                await STLManager.SaveAsync(stlBs64, body.Uuid.ToString());
+                await _stlManager.SaveAsync(stlBs64, body.Uuid.ToString());
 
                 await _primaryDbContext.SaveChangesAsync();
                 return Result.Success(stlBs64);
@@ -629,7 +631,7 @@ namespace InsoleApi.Controllers
                 });
                 await _primaryDbContext.SaveChangesAsync();
             }
-            await STLManager.SaveAsync(stl.Bs64, stl.Id.ToString());
+            await _stlManager.SaveAsync(stl.Bs64, stl.Id.ToString());
             return Result.Success(null);
         }
 
@@ -639,7 +641,7 @@ namespace InsoleApi.Controllers
         {
             string? userId = _httpContextAccessor.HttpContext?.User?.Claims.FirstOrDefault(i => i.Type == "id")?.Value;
             if (userId == null) return Result.Failed(-2, "Please login again.");
-            return Result.Success(await STLManager.ReadAsync(id));
+            return Result.Success(await _stlManager.ReadAsync(id));
         }
 
         [HttpGet("try-download-stl/{id}")]
@@ -686,7 +688,7 @@ namespace InsoleApi.Controllers
             _primaryDbContext.Params.Add(newParams);
             _primaryDbContext.STLs.Add(newStl);
             await _primaryDbContext.SaveChangesAsync();
-            string? stlData = await STLManager.ReadAsync(id);
+            string? stlData = await _stlManager.ReadAsync(id);
             if (stlData is null)
             {
                 var lease = await _orderedGenerationGate.WaitForLockAsync(_httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None);
@@ -700,7 +702,7 @@ namespace InsoleApi.Controllers
                     _orderedGenerationGate.ReleaseLock(lease);
                 }
             }
-            await STLManager.SaveAsync(stlData!, newParams.Id.ToString());
+            await _stlManager.SaveAsync(stlData!, newParams.Id.ToString());
             return Result.Success(new { Id = newParams.Id, Param = newParams, Stl = stlData });
         }
 

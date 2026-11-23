@@ -7,6 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 const root = path.resolve(process.argv[2])
 const settings = JSON.parse(await readFile(path.join(root, 'private', 'runtime.json'), 'utf8'))
+const apiWorkDirectory = path.join(root, 'data', 'api')
+const apiStlDirectory = path.join(apiWorkDirectory, 'wwwroot', 'stls')
+const apiStlBackupDirectory = path.join(root, 'data', 'stl-backup')
 const stateFile = path.join(root, 'state', 'active.json')
 const inbox = path.join(root, 'pending')
 const types = ['api', 'landing', 'app']
@@ -111,13 +114,20 @@ async function openRelease(type, commit, port) {
     ASPNETCORE_ENVIRONMENT: 'Test',
     ASPNETCORE_URLS: `http://${host}:${port}`,
     Deployment__Release: commit,
-    Deployment__LogDirectory: path.join(root, 'logs', 'api')
+    Deployment__LogDirectory: path.join(root, 'logs', 'api'),
+    StlStorage__Directory: apiStlDirectory,
+    StlStorage__BackupDirectory: apiStlBackupDirectory
   } : {
     PORT: String(port), HOST: host, HEEL_INSET_ENABLED: '1', PUBLIC_SITE_ROOT: path.join(dir, 'public')
   }
-  if (type === 'api') await ensureSchema(dir, processEnv)
+  if (type === 'api') {
+    // Older API releases locate STL files relative to their working directory.
+    await mkdir(apiStlDirectory, { recursive: true })
+    await mkdir(apiStlBackupDirectory, { recursive: true })
+    await ensureSchema(dir, processEnv)
+  }
   const child = type === 'api'
-    ? start(path.join(dir, 'InsoleApi.exe'), [], dir, processEnv)
+    ? start(path.join(dir, 'InsoleApi.exe'), ['--contentRoot', dir], apiWorkDirectory, processEnv)
     : start(process.execPath, ['web-server.js'], dir, processEnv)
   try {
     const deadline = Date.now() + 45000

@@ -42,7 +42,7 @@ function Set-Access([string[]]$Arguments) {
 
 $null = New-Item -ItemType Directory -Path $root
 Set-Access @($root, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)(F)', '*S-1-5-18:(OI)(CI)(F)', "${sid}:(OI)(CI)(RX)")
-foreach ($directory in 'build','cache','database','logs','pending','releases','state','tools','controller','private') {
+foreach ($directory in 'build','cache','data','database','logs','pending','releases','state','tools','controller','private') {
     $location = Join-Path $root $directory
     $null = New-Item -ItemType Directory -Path $location
     if ($directory -notin 'tools','controller','private') { Set-Access @($location, '/grant:r', "${sid}:(OI)(CI)(M)") }
