@@ -1,11 +1,14 @@
 using MimeKit;
 using MailKit;
 using MailKit.Net.Smtp;
+using MailKit.Security;
 
 namespace inso.Utils
 {
     public class EmailHelper
     {
+        public const string ConfigurationErrorMessage = "Email service is not configured. Please contact support.";
+
         private readonly ConfigurationManager? _configurationManager;
 
         private readonly ILogger<EmailHelper>? _logger;
@@ -18,10 +21,24 @@ namespace inso.Utils
 
         public EmailHelper() {  }
 
+        private string? SmtpPassword => _configurationManager?["INSOLE_SMTP_PASSWORD"]
+            ?? Environment.GetEnvironmentVariable("INSOLE_SMTP_PASSWORD");
+
+        public bool IsConfigured => !string.IsNullOrWhiteSpace(SmtpPassword);
+
+        private string RequireSmtpPassword()
+        {
+            var password = SmtpPassword;
+            if (string.IsNullOrWhiteSpace(password))
+                throw new InvalidOperationException("INSOLE_SMTP_PASSWORD is missing or empty. No SMTP connection was attempted.");
+            return password;
+        }
+
         public async Task<bool> Send(string from, string to, string subject, string body, string subtype = "plain")
         {
             try
             {
+                var password = RequireSmtpPassword();
                 var message = new MimeMessage();
                 message.From.Add(new MailboxAddress("noreply", "noreply@ergono3d.com"));
                 message.To.Add(new MailboxAddress(to.Split("@")[0], to));
@@ -29,8 +46,8 @@ namespace inso.Utils
                 message.Body = new TextPart(subtype) { Text = body };
                 using (var client = new SmtpClient())
                 {
-                    await client.ConnectAsync("smtp.zeptomail.com", 587);
-                    await client.AuthenticateAsync("emailapikey", Environment.GetEnvironmentVariable("INSOLE_SMTP_PASSWORD") ?? throw new InvalidOperationException("Set INSOLE_SMTP_PASSWORD for this test environment."));
+                    await client.ConnectAsync("smtp.zeptomail.com", 587, SecureSocketOptions.StartTls);
+                    await client.AuthenticateAsync("emailapikey", password);
                     await client.SendAsync(message);
                     await client.DisconnectAsync(true);
                 }
@@ -45,6 +62,7 @@ namespace inso.Utils
 
         public async Task SendMailWithBase64Attachment(string to, string base64)
         {
+            var password = RequireSmtpPassword();
             var fileName = DateTime.Now.ToString("yyyyMMdd_HHmmss");
             var message = new MimeKit.MimeMessage();
             message.From.Add(new MailboxAddress("noreply", "noreply@ergono3d.com"));
@@ -68,8 +86,8 @@ namespace inso.Utils
             message.Body = builder.ToMessageBody();
             using (var client = new MailKit.Net.Smtp.SmtpClient())
             {
-                await client.ConnectAsync("smtp.zeptomail.com", 587);
-                await client.AuthenticateAsync("emailapikey", Environment.GetEnvironmentVariable("INSOLE_SMTP_PASSWORD") ?? throw new InvalidOperationException("Set INSOLE_SMTP_PASSWORD for this test environment."));
+                await client.ConnectAsync("smtp.zeptomail.com", 587, SecureSocketOptions.StartTls);
+                await client.AuthenticateAsync("emailapikey", password);
                 await client.SendAsync(message);
                 await client.DisconnectAsync(true);
             }

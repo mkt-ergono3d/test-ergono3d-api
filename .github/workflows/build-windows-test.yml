@@ -31,6 +31,10 @@ jobs:
         shell: pwsh
         run: |
           ./deploy/Test-WindowsPublish.ps1 -PublishDirectory (Join-Path $env:RUNNER_TEMP 'api-publish') -ScratchDirectory (Join-Path $env:RUNNER_TEMP 'api-smoke')
+      - name: Reject missing SMTP configuration before database access
+        shell: pwsh
+        run: |
+          ./deploy/Test-MissingSmtpConfiguration.ps1 -PublishDirectory (Join-Path $env:RUNNER_TEMP 'api-publish') -ScratchDirectory (Join-Path $env:RUNNER_TEMP 'smtp-configuration-smoke')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ergono3d-api-win-x64-${{ github.sha }}

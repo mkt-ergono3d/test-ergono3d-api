@@ -1,5 +1,29 @@
 # API test repository snapshot
 
+## Email configuration and registration
+
+Set a nonempty ZeptoMail Send Mail Token in the private runtime configuration's
+`api.INSOLE_SMTP_PASSWORD` for each deployment profile that is allowed to send email.
+Do not commit the token. The host supplies these settings when starting the API;
+updating a user shell variable does not override an empty value supplied by the host.
+Coordinate any private runtime update and API restart separately on the server.
+
+The current transport uses `smtp.zeptomail.com:587`, mandatory STARTTLS and the
+`emailapikey` SMTP username. Use the Mail Agent token, not an account login password.
+The sender domain must be authorized in that Mail Agent.
+
+Missing, empty or whitespace-only credentials are rejected before SMTP connection.
+Registration, verification-email resend and password-reset email requests return a
+configuration error before querying or changing database records. They retain the
+existing HTTP 200 / nonzero business-code contract; HTTP 200 alone is not success.
+Existing pending registrations are not deleted by this fix. After configuring email,
+retry registration or resend using the normal flow.
+
+Run `deploy/Test-MissingSmtpConfiguration.ps1` against a published Windows build to
+verify the missing/whitespace guards using an intentionally unavailable database.
+This test does not send email or modify a live database. A real delivery test requires
+private credentials and an explicitly authorized recipient.
+
 This is a source snapshot for isolated deployment testing. It excludes the original Git history, build artifacts, local tooling state and real credentials. Original local files were not modified.
 
 ## Required test configuration

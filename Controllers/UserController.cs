@@ -382,6 +382,9 @@ namespace InsoleApi.Controllers
             var email = body.Email?.Trim();
             if (string.IsNullOrEmpty(email)) return Result.Failed(-1, "The parameter is required: email"); // TODO 当前仅支持邮箱登录
 
+            if (!_emailHelper.IsConfigured)
+                return Result.Failed(-1, EmailHelper.ConfigurationErrorMessage);
+
             // 1.2 查询临时信息，如果已经注册但未验证链接，则重新发送链接并重置超时时间
             RegistinfoTempEntity? isRepeat = await _primaryDbContext.RegistinfoTemps.Where(i => i.Email == body.Email).FirstOrDefaultAsync();
             if (isRepeat is not null)
@@ -453,6 +456,9 @@ namespace InsoleApi.Controllers
         [HttpPost("register-resend")]
         public async Task<Result> RegisterResend(ResendBody body)
         {
+            if (!_emailHelper.IsConfigured)
+                return Result.Failed(-1, EmailHelper.ConfigurationErrorMessage);
+
             string email = body.Email!;
             // 重新发送注册确认邮件，只发送email不发送password
             RegistinfoTempEntity? temp = await _primaryDbContext.RegistinfoTemps.Where(i => i.Email == email).FirstOrDefaultAsync();
@@ -543,6 +549,9 @@ namespace InsoleApi.Controllers
         [HttpPost("reset-password-email")]
         public async Task<Result> ResetPassword_Email(EmailBody body)
         {
+            if (!_emailHelper.IsConfigured)
+                return Result.Failed(-1, EmailHelper.ConfigurationErrorMessage);
+
             UserEntity? user = await _primaryDbContext.Users.Where(u => u.Email == body.Email && u.Password != "").FirstOrDefaultAsync();
             if (user is null) return Result.Failed(-1, "The current email address is not registered or cannot change password.");
 
