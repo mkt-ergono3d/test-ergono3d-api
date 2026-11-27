@@ -76,3 +76,42 @@ is unchanged. The fix does not change database schema or clear any data.
 
 Run deploy/Test-AiServiceFailures.ps1 with a scratch directory outside the source tree.
 The checks use synthetic credentials and a local HTTP handler without calling Anthropic.
+
+## Whole-profile integration maintenance
+
+Git deployments read credentials from each profile's private/runtime.json; they do
+not obtain credentials from repository files. Normal source updates preserve this
+file. The following administrative scripts are committed for review and reuse;
+Sync does not execute them automatically, and pushing them does not repair a
+missing server credential or install a Rhino runtime.
+
+- Run deploy/windows-test/Test-ProfileConfiguration.ps1 to report missing core
+  configuration across Test and Stage at once. Add -Probe for loopback API/database
+  readiness and -RequireCore to fail on missing core settings. A configured value
+  is not proof of valid provider authentication or filesystem access under the
+  deployment account. Rhino can be in standby with its port closed until a job.
+- Repair-TestIntegrations.ps1 accepts -ExpectedInstanceId plus a private
+  -IntegrationConfigurationPath outside the repository, or a single JSON line on
+  stdin. Its required fields are aiKey, smtpPassword, stripeKey (sk_test_ only),
+  googleClientId and prices (download, lite, pro). Supply the existing approved
+  credentials privately. Never commit the input file or runtime backups.
+- The repair validates the EC2 instance, existing database markers, Rhino binaries,
+  registered StarDesigner model package, and Stripe test prices before mutation.
+  It backs up runtime.json, fills the two profiles, copies a dedicated Stage Rhino
+  runtime to port 16502 and grants the Stage account access. It preserves existing distinct
+  Stage Rhino credentials, databases, saved STLs and other runtime fields. Test's
+  Rhino installation and license must already be configured and authorized.
+- Use -WhatIf to preview the repair after its read-only validation. Public origins
+  default to an existing usable origin or the instance IP on 18081/18082; pass
+  -TestOrigin and -StageOrigin for approved HTTPS test domains.
+- Run Restart-TestHost.ps1 -DeploymentProfile Test and then the same command for
+  Stage to reload private configuration. It restarts only that profile's gateway
+  process tree and waits for the same API release to be ready. This briefly stops
+  that profile's API, PostgreSQL and on-demand Rhino processes. Do not run during
+  API activation. Existing database and schema markers are required before restart.
+
+Google allowed origins and Stripe webhook delivery need separate provider-side
+registration for the final HTTPS addresses. The repair does not reuse an unrelated
+webhook signing secret or redirect the existing Stripe endpoint. These registrations
+and an actual parameter-to-STL generation test remain separate acceptance checks;
+/health/ready alone verifies only API/database readiness.
