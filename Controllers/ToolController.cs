@@ -25,6 +25,7 @@ namespace InsoleApi.Controllers
 {
     [ApiController]
     [Route("/api/v1/tool")]
+    [AiServiceExceptionFilter]
     public class ToolController : Controller
     {
 

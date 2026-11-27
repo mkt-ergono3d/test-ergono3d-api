@@ -35,6 +35,10 @@ jobs:
         shell: pwsh
         run: |
           ./deploy/Test-MissingSmtpConfiguration.ps1 -PublishDirectory (Join-Path $env:RUNNER_TEMP 'api-publish') -ScratchDirectory (Join-Path $env:RUNNER_TEMP 'smtp-configuration-smoke')
+      - name: Check AI authentication and failure handling
+        shell: pwsh
+        run: |
+          ./deploy/Test-AiServiceFailures.ps1 -ScratchDirectory (Join-Path $env:RUNNER_TEMP 'ai-service-checks')
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ergono3d-api-win-x64-${{ github.sha }}

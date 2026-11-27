@@ -1,7 +1,6 @@
 using InsoleApi.Controllers;
 using System;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,7 +10,6 @@ namespace InsoleApi.Utils
 {
     class AI
     {
-        private static readonly string apiKey = Environment.GetEnvironmentVariable("INSOLE_AI_API_KEY") ?? throw new InvalidOperationException("Set INSOLE_AI_API_KEY for this test environment.");
         private static readonly string apiUrl = "https://api.anthropic.com/v1/messages";
 
         //static async Task Main(string[] args)
@@ -35,11 +33,9 @@ namespace InsoleApi.Utils
 
         public static async Task<string> GetInsoleRecommendation(ToolController.Step1 step1, ToolController.Step2 step2)
         {
-            using (var client = new HttpClient())
+            using (var client = CreateClient())
             {
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
                 client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-                client.DefaultRequestHeaders.Add("x-api-key", apiKey);
 
 
                 var userInput = $@"{{
@@ -86,19 +82,7 @@ namespace InsoleApi.Utils
                         "application/json"
                     );
 
-                    var response = await client.PostAsync(apiUrl, content);
-
-                    var responseString = await response.Content.ReadAsStringAsync();
-
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        //Console.WriteLine($"HTTP {(int)response.StatusCode}");
-                        //Console.WriteLine(responseString);
-
-                        throw new Exception(responseString);
-                    }
-
-                    return Extract(responseString);
+                    return Extract(await SendRequestAsync(client, content));
                 }
                 catch (Exception ex)
                 {
@@ -113,11 +97,9 @@ namespace InsoleApi.Utils
 
         public static async Task<string> GetInsoleRecommendation(ToolController.Step1 step1, ToolController.Step3 step3)
         {
-            using (var client = new HttpClient())
+            using (var client = CreateClient())
             {
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
                 client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-                client.DefaultRequestHeaders.Add("x-api-key", apiKey);
 
 
                 var userInput = $@"{{
@@ -155,25 +137,16 @@ namespace InsoleApi.Utils
                 var json = System.Text.Json.JsonSerializer.Serialize(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await client.PostAsync(apiUrl, content);
-
-                response.EnsureSuccessStatusCode();
-
-                var responseString = await response.Content.ReadAsStringAsync();
-                //Console.WriteLine($"Status Code{(int)response.StatusCode}-{response.StatusCode}");
-                //Console.WriteLine(responseString);
-                return Extract(responseString);
+                return Extract(await SendRequestAsync(client, content));
             }
         }
 
 
         public static async Task<string> AutoUpdateParam(string oldParams, string advice)
         {
-            using (var client = new HttpClient())
+            using (var client = CreateClient())
             {
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
                 client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-                client.DefaultRequestHeaders.Add("x-api-key", apiKey);
                 //""""""
 
 
@@ -200,22 +173,14 @@ namespace InsoleApi.Utils
                 var json = System.Text.Json.JsonSerializer.Serialize(requestBody);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                var response = await client.PostAsync(apiUrl, content);
-
-                response.EnsureSuccessStatusCode();
-
-                var responseString = await response.Content.ReadAsStringAsync();
-                //Console.WriteLine($"Status Code{(int)response.StatusCode}-{response.StatusCode}");
-                //Console.WriteLine(responseString);
-                return Extract(responseString);
+                return Extract(await SendRequestAsync(client, content));
             }
         }
 
         public static async Task<string> GetInsoleRecommendationFromImage(ToolController.Step1 step1, string imageBase64, string mediaType)
         {
-            using (var client = new HttpClient())
+            using (var client = CreateClient())
             {
-                client.DefaultRequestHeaders.Add("x-api-key", apiKey);
                 client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
 
                 var userTextPrompt = $@"This is a podoscopy (plantar pressure scan) image.
@@ -254,13 +219,7 @@ Generate optimal custom insole parameters based on what you observe in the image
                 {
                     var json = JsonSerializer.Serialize(requestBody);
                     var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    var response = await client.PostAsync(apiUrl, content);
-
-                    var responseString = await response.Content.ReadAsStringAsync();
-                    if (!response.IsSuccessStatusCode)
-                        throw new Exception(responseString);
-
-                    return Extract(responseString);
+                    return Extract(await SendRequestAsync(client, content));
                 }
                 catch (Exception ex)
                 {
@@ -269,6 +228,46 @@ Generate optimal custom insole parameters based on what you observe in the image
                     Console.WriteLine("=====================================");
                     throw;
                 }
+            }
+        }
+
+
+        private static HttpClient CreateClient()
+        {
+            var key = Environment.GetEnvironmentVariable("INSOLE_AI_API_KEY");
+            if (string.IsNullOrWhiteSpace(key))
+                throw new AiServiceException("AI service is not configured. Please contact support.");
+            var client = new HttpClient();
+            client.DefaultRequestHeaders.Add("x-api-key", key);
+            return client;
+        }
+
+        private static async Task<string> SendRequestAsync(HttpClient client, HttpContent content)
+        {
+            try
+            {
+                using var response = await client.PostAsync(apiUrl, content);
+                if (!response.IsSuccessStatusCode)
+                {
+                    var message = response.StatusCode switch
+                    {
+                        System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden
+                            => "AI service authentication failed. Please contact support.",
+                        System.Net.HttpStatusCode.TooManyRequests
+                            => "AI service is busy. Please try again later.",
+                        _ => "AI service is temporarily unavailable. Please try again later."
+                    };
+                    throw new AiServiceException(message, (int)response.StatusCode);
+                }
+                return await response.Content.ReadAsStringAsync();
+            }
+            catch (TaskCanceledException)
+            {
+                throw new AiServiceException("AI service request timed out. Please try again later.");
+            }
+            catch (HttpRequestException)
+            {
+                throw new AiServiceException("AI service is temporarily unavailable. Please try again later.");
             }
         }
 

@@ -58,3 +58,21 @@ Run the same initializer with `-Profile Stage` to add a second deployment on the
 
 The stage gateway binds to loopback port `18084`. On this test instance, Nginx exposes it over HTTP on TCP `18082`. The initializer sets the API and UI origins to the instance's current public IPv4 and that port. Update both origins in stage's private configuration if the public IP changes. Stage's Rhino and external integrations require separate configuration.
 - To restore a previous release, place JSON containing its `commit` in `pending\api.json`, `pending\landing.json`, or `pending\app.json`, as appropriate. Use an atomic rename from a temporary file in the same directory. The host applies the same readiness checks to the rollback candidate and records the result in `state\active.json`.
+
+## AI service configuration and errors
+
+Set a valid Anthropic API key in each enabled profile's private runtime.json field
+`api.INSOLE_AI_API_KEY`. The runtime file remains outside Git and release directories;
+normal Git deployments preserve it. A Git push cannot supply a missing private key.
+After changing runtime.json, restart the profile's Host supervisor so it reloads the
+configuration; restarting only InsoleApi leaves the supervisor's cached environment.
+Verify the new supervisor process and /health/ready after restarting.
+
+AI requests use x-api-key authentication. Missing credentials, upstream authentication
+failures, throttling, transport failures and timeouts return HTTP 200 with business
+code -1 and a safe message, matching the frontend's existing Result contract. Raw
+provider error bodies and credentials are not returned. Successful parameter generation
+is unchanged. The fix does not change database schema or clear any data.
+
+Run deploy/Test-AiServiceFailures.ps1 with a scratch directory outside the source tree.
+The checks use synthetic credentials and a local HTTP handler without calling Anthropic.
