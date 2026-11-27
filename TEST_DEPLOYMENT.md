@@ -115,3 +115,8 @@ registration for the final HTTPS addresses. The repair does not reuse an unrelat
 webhook signing secret or redirect the existing Stripe endpoint. These registrations
 and an actual parameter-to-STL generation test remain separate acceptance checks;
 /health/ready alone verifies only API/database readiness.
+
+STL failure alert emails are disabled by default in the isolated Test environment,
+including both deployment profiles. Set StlGenerationAlerts__Enabled=true privately
+only when alert delivery is intended. Normal environments keep alerts enabled.
+Registration and password-reset email behavior is unchanged.

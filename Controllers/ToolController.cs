@@ -263,6 +263,9 @@ namespace InsoleApi.Controllers
 
         private async Task SendGenerationFailureAlertAsync(string source, Guid uuid, string userId, string traceId, int? httpStatusCode, string reason)
         {
+            if (!_configuration.GetValue("StlGenerationAlerts:Enabled", !_webHostEnvironment.IsEnvironment("Test")))
+                return;
+
             var body = JsonSerializer.Serialize(new
             {
                 message = "STL generation request failed.",
